@@ -1,3 +1,5 @@
+> Локальный ассистент диагностики PostgreSQL: RAG на pgvector + Ollama + вызов EXPLAIN и проверки индексов. Данные не покидают машину.
+
 # PostgreSQL Diagnostic Assistant (pgvector + local LLM)
 
 Локальный ассистент диагностики PostgreSQL: RAG на pgvector + Ollama + вызов диагностических инструментов (EXPLAIN, check_indexes).
