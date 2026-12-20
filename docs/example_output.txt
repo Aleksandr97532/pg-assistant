@@ -1,0 +1,13 @@
+Вопрос: Где узкое место I/O в базе pg_assistant?
+
+Маршрут: io
+
+На основе анализа pg_stat_io:
+- WAL: writes=759, avg_write=14.8 KB (эффективность 23.1%)
+- Bulkread: reads=277, avg_read=27.1 KB (эффективность 42.3% от 64KB)
+- Normal reads: reads=230, avg_read=10.1 KB (эффективность 15.8%)
+
+Рекомендации:
+1. Увеличить io_combine_limit до 64KB
+2. Проверить shared_buffers
+3. Проверить effective_io_concurrency

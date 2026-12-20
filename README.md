@@ -1,25 +1,53 @@
-> Локальный ассистент диагностики PostgreSQL: RAG на pgvector + Ollama + вызов EXPLAIN и проверки индексов. Данные не покидают машину.
+# PostgreSQL 18 I/O Diagnostic Interpreter
 
-# PostgreSQL Diagnostic Assistant (pgvector + local LLM)
+Локальный AI-ассистент для интерпретации байтовых метрик `pg_stat_io` и `EXPLAIN (ANALYZE, BUFFERS)` в PostgreSQL 18. Данные не покидают контур.
 
-Локальный ассистент диагностики PostgreSQL: RAG на pgvector + Ollama + вызов диагностических инструментов (EXPLAIN, check_indexes).
+## Зачем это нужно
+
+PostgreSQL 18 изменил единицы `pg_stat_io` с блоков на байты: появились `read_bytes`, `write_bytes`, `extend_bytes`, впервые начал отслеживаться WAL I/O. Старые эвристики («высокий buffer hit rate — это хорошо») больше не применимы к новым метрикам. Ассистент помогает DBA читать эти метрики и понимать, что они означают.
 
 ## Архитектура
-- PostgreSQL 15 + pgvector — хранение базы знаний и векторов
-- Ollama + Qwen2.5-Coder 7B — генерация ответов
-- nomic-embed-text — эмбеддинги (768 dim)
-- Python CLI — оркестрация RAG + инструментов
+
+- **PostgreSQL 18** + **pgvector 0.8.2** — хранение базы знаний и векторов
+- **llama.cpp server** (OpenAI-совместимый endpoint) — локальная LLM, данные не покидают машину
+- **nomic-embed-text** — эмбеддинги (768 dim)
+- **Python CLI** — оркестрация RAG + инструментов
+
+## Почему локально
+
+`pg_stat_io` и планы выполнения содержат имена таблиц, шаблоны доступа, объёмы данных — конфиденциальная информация о производственной БД. Облачные LLM требуют отправки этих данных наружу. Локальное развёртывание (llama.cpp server) позволяет данным не покидать контур.
+
+## Почему llama.cpp, а не Ollama
+
+Ollama — «песочница» для разработчика: ограниченный параллелизм, отсутствие аутентификации по умолчанию, отсутствие наблюдаемости. llama.cpp server — production-ready: OpenAI-совместимый endpoint, лицензия MIT, полная прозрачность. Для продакшна с высокой конкурентностью можно использовать vLLM (также OpenAI-совместимый).
 
 ## Быстрый старт
-1. Установить PostgreSQL 15, pgvector, Ollama
-2. Загрузить модели: `ollama pull qwen2.5-coder:7b && ollama pull nomic-embed-text`
-3. Создать БД: `createdb pg_assistant && psql -d pg_assistant -c "CREATE EXTENSION vector;"`
-4. Наполнить базу знаний: `python3 src/load_kb.py`
-5. Запустить: `python3 src/assistant.py "Почему запрос к orders стал медленным?"`
 
-## Демонстрация "до/после"
-**До**: DBA вручную выполняет EXPLAIN ANALYZE, проверяет индексы, ищет в документации.
-**После**: ассистент сам находит релевантные фрагменты, вызывает EXPLAIN, генерирует рекомендации.
+1. Установить PostgreSQL 18 (сборка из исходников или пакет)
+2. Установить pgvector 0.8.x
+3. Собрать llama.cpp server и скачать GGUF-модель (например, Qwen2.5-Coder 7B Q4_K_M)
+4. Запустить llama-server: `llama-server -m /data/models/qwen2.5-coder-7b-instruct-q4_k_m.gguf --port 8080 -c 8192`
+5. Создать БД `pg_assistant` и включить `vector`
+6. Запустить ассистент: `python3 src/assistant.py "Где узкое место I/O?"`
+
+## Демонстрация «до/после»
+
+**До**: DBA вручную выполняет `SELECT * FROM pg_stat_io`, сравнивает `read_bytes/reads` с оптимальным размером I/O, ищет в документации.
+
+**После**: ассистент сам парсит `pg_stat_io`, считает средний размер I/O и эффективность объединения, вызывает локальную LLM и генерирует рекомендации.
 
 ## Пример вывода
-(вставить вывод из assistant.py)
+
+(вставить пример из assistant.py)
+
+## Инструменты
+
+- `tools_io.py` — парсинг `pg_stat_io` с расчётом эффективности I/O
+- `llm_client.py` — OpenAI-совместимый клиент (llama.cpp / vLLM)
+- `assistant.py` — маршрутизация запросов + вызов инструментов + генерация ответа
+
+## Production deployment
+
+- LLM: vLLM на GPU (OpenAI-совместимый endpoint), `LLM_BASE_URL` указывает на локальный сервер
+- Аутентификация: на уровне reverse proxy
+- Логирование: запросы к LLM и инструментам
